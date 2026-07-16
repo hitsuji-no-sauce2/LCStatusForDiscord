@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <style>
+      body { font-family: Arial, sans-serif; margin: 20px; background: #222; color: #fff; }
+      .status { padding: 15px; border-radius: 5px; margin-bottom: 10px; font-weight: bold; }
+      .waiting { background: #d97706; }
+      .success { background: #16a34a; }
+      .error { background: #dc2626; }
+      #log { background: #111; padding: 10px; border-radius: 5px; height: 200px; overflow-y: auto; font-family: monospace; }
+      .control-panel { background: #333; padding: 15px; border-radius: 5px; margin-bottom: 15px; display: flex; flex-direction: column; gap: 15px; }
+      .row { display: flex; align-items: center; gap: 15px; flex-wrap: wrap; }
+      select, #webhookUrl[type="text"] { padding: 8px; font-size: 16px; border-radius: 4px; background: #fff; color: #000; }
+      select { width: 200px; }
+      #webhookUrl[type="text"] { flex: 1; min-width: 300px; }
+      label { font-weight: bold; }
+      
+      .btn { padding: 8px 16px; font-size: 16px; font-weight: bold; border: none; border-radius: 4px; cursor: pointer; transition: background 0.2s; }
+      .btn-start { background: #dc2626; color: white; }
+      .btn-start:hover { background: #b91c1c; }
+      .btn-stop { background: #16a34a; color: white; }
+      .btn-stop:hover { background: #15803d; }
+
+      .input-group {
+        display: flex;
+        gap: 10px; /* フィールド間の隙間 */
+        align-items: center;
+      }
+
+      .input-field {
+        padding: 8px;
+        font-size: 16px;
+        width: 60px; /* 幅を適度に狭める */
+        box-sizing: border-box;
+      }
+
+      .input-field:invalid {
+        border: 2px solid red;
+        background-color: #fff0f0;
+      }
+    </style>
+  </head>
+  <body>
+    <h2>Lethal Company</h2>
+
+    <div class="control-panel">
+      <div class="input-group">
+        <span>Quota</span>
+        <input 
+          type="text" 
+          class="input-field" 
+          id="quota-input"
+          pattern="^([0-9]{0,2})$" 
+        >
+
+        <span>Day</span>
+        <input 
+          type="text" 
+          class="input-field" 
+          id="day-input"
+          pattern="^([1-3]?)$" 
+        >
+
+        <span>TotalDays</span>
+        <input 
+          type="text" 
+          class="input-field" 
+          id="totaldays-input"
+          pattern="^([0-9]{0,3})$" 
+        >
+      </div>
+
+      <hr style="border: 0; border-top: 1px solid #555; width: 100%; margin: 0;">
+
+      <div class="row">
+        <div style="flex: 1; display: flex; align-items: center; gap: 10px;">
+          <label for="webhookUrl">Discord Webhook URL:</label>
+          <input type="text" id="webhookUrl" placeholder="https://discord.com/api/webhooks/...">
+        </div>
+        <button id="webhookToggleBtn" class="btn btn-start" onclick="toggleWebhook()">Webhook送信: OFF</button>
+      </div>
+    </div>
+    
+    <h3>ログ履歴:</h3>
+    <div id="log"></div>
+
+    <script>
+      function logMessage(msg) {
+        const logDiv = document.getElementById('log');
+        logDiv.innerHTML += `<br>[${new Date().toLocaleTimeString()}] ${msg}`;
+        logDiv.scrollTop = logDiv.scrollHeight;
+      }
+
+      const LOCAL_URL = 'http://localhost:2145';
+      var isWebhookEnabled = false;
+      var quota = "-";
+      var day = "-";
+
+      // 入力フィールドのイベントリスナー設定
+      document.getElementById('quota-input').addEventListener('input', updateFromQuotaDay);
+      document.getElementById('day-input').addEventListener('input', updateFromQuotaDay);
+      document.getElementById('totaldays-input').addEventListener('input', updateFromTotalDays);
+
+      setDay();
+
+      function updateFromQuotaDay() {
+        const qVal = document.getElementById('quota-input').value;
+        const dVal = document.getElementById('day-input').value;
+        const totalInput = document.getElementById('totaldays-input');
+
+        if (qVal !== "" && dVal !== "" && !isNaN(qVal) && !isNaN(dVal)) {
+          const q = parseInt(qVal);
+          const d = parseInt(dVal);
+          if (q > 0 && d > 0) {
+            totalInput.value = (q - 1) * 3 + d;
+          } else {
+            totalInput.value = "";
+          }
+        } else {
+          totalInput.value = "";
+        }
+        updateGlobalVars();
+      }
+
+      function updateFromTotalDays() {
+        const tVal = document.getElementById('totaldays-input').value;
+        const quotaInput = document.getElementById('quota-input');
+        const dayInput = document.getElementById('day-input');
+
+        if (tVal !== "" && !isNaN(tVal)) {
+          const t = parseInt(tVal);
+          if (t > 0) {
+            quotaInput.value = Math.ceil(t / 3);
+            dayInput.value = (t - 1) % 3 + 1;
+          } else {
+            quotaInput.value = "";
+            dayInput.value = "";
+          }
+        } else {
+          quotaInput.value = "";
+          dayInput.value = "";
+        }
+        updateGlobalVars();
+      }
+
+      function updateGlobalVars() {
+        const qVal = document.getElementById('quota-input').value;
+        const dVal = document.getElementById('day-input').value;
+        quota = (qVal !== "" && !isNaN(qVal)) ? parseInt(qVal) : "-";
+        day = (dVal !== "" && !isNaN(dVal)) ? parseInt(dVal) : "-";
+      }
+
+      function toggleWebhook() {
+        const btn = document.getElementById('webhookToggleBtn');
+        const urlInput = document.getElementById('webhookUrl').value.trim();
+
+        if (!isWebhookEnabled) {
+          if (!urlInput) {
+            alert("Webhook URLを入力してください。");
+            return;
+          }
+          isWebhookEnabled = true;
+          watchLocalServer();
+          btn.innerText = "Webhook送信: ON";
+          btn.className = "btn btn-stop";
+          logMessage(" Discord Webhook送信を「開始」しました。");
+        } else {
+          isWebhookEnabled = false;
+          btn.innerText = "Webhook送信: OFF";
+          btn.className = "btn btn-start";
+          logMessage(" Discord Webhook送信を「停止」しました。");
+        }
+      }
+
+      function setDay(){
+        if(typeof(day) === "number"){
+          day++;
+          if(typeof(quota) === "number"){
+            if(day >= 4){
+              day-=3;
+              quota++;
+            }
+          }
+        }
+        const quotaInput = document.getElementById("quota-input");
+        const dayInput = document.getElementById("day-input");
+        const totalDaysInput = document.getElementById("totaldays-input");
+        
+        quotaInput.value = quota != "-" ? quota : "";
+        dayInput.value = day != "-" ? day : "";
+        
+        if (quota != "-" && day != "-") {
+          totalDaysInput.value = (quota - 1) * 3 + day;
+        } else {
+          totalDaysInput.value = "";
+        }
+      }
+
+      async function sendToDiscord(webhookUrl, cleanText) {
+        try {
+          const data = JSON.parse(cleanText);
+          if(data.MoonInfo.Name == "71 Gordion") return;
+          const itemCount = data.DungeonInfo.ItemCount+data.BeeInfo.Available.length+data.EggInfo.Available.length+data.KnifeInfo.Available.length+data.ShotgunInfo.Available.length;
+
+          const quotaInput = document.getElementById("quota-input");
+          const dayInput = document.getElementById("day-input");
+          const totalDaysInput = document.getElementById("totaldays-input");
+          if(quotaInput.value != "" && !isNaN(quotaInput.value)) quota = Number(quotaInput.value);
+          else { quota = "-"; }
+          if(dayInput.value != "" && !isNaN(dayInput.value)) day = Number(dayInput.value);
+          else { day = "-"; }
+          const totalDays = (totalDaysInput.value !== "") ? totalDaysInput.value : "-";
+
+          var interior = "```ansi\n";
+          switch(data.DungeonInfo.Interior){
+            case "Facility":
+              interior += " [47;30m";
+              break;
+            case "Mansion":
+              interior += " [45;36m";
+              break;
+            case "Mineshaft":
+              interior += " [43;30m";
+              break;
+          }
+          interior += data.DungeonInfo.Interior+"\n```";
+
+          var playersInfo = [];
+          for(const [key,p] of Object.entries(data.Players)){
+            playersInfo.push({name: "Player"+String(playersInfo.length+1), value: `${p.Name} (${p.CauseOfDeath})`, inline: true});
+          }
+
+          var missedScraps = "";
+          for(var i = 0; i < data.MissedItems.length; i++){
+            if(i >= 38) break;
+            missedScraps += `【${data.MissedItems[i].ItemType}】${data.MissedItems[i].Value}\n`;
+          }
+
+          var color = "";
+          switch(data.MoonInfo.Weather){
+            case "Eclipsed":
+              color = "#F08080";
+              break;
+            case "Flooded":
+              color = "#00BFFF";
+              break;
+            case "Foggy":
+              color = "#DCDCDC";
+              break;
+            case "Rainy":
+              color = "#00FFFF";
+              break;
+            case "Stormy":
+              color = "#F0E68C";
+              break;
+            default:
+              break;
+          }
+          
+          // Discordの埋め込み（Embeds）形式のJSONを作成
+          const discordPayload = {
+            flags: 4096,
+            embeds: [{
+              color: parseInt(color.replace("#",""),16),
+              title: `〈v${data.Version}〉 ${data.MoonInfo.Name}`,
+              fields: [
+                { name: `Quota${quota} Day${totalDays} (${day}/3)`, value: "", inline:false},
+                { name: "Seed", value: "```"+String(data.Seed)+"```", inline: true },
+                { name: "Weather", value: String(data.MoonInfo.Weather), inline: true },
+                { name: "Interior", value: interior, inline: true },
+                { name: "", value: "⠀", inline:false},
+                { name: "Scraps", value: `${data.PerformanceInfo.CollectedTotal + data.PerformanceInfo.ExtraFromOldGift}/${data.PerformanceInfo.InitialAvailableValue}\n(${itemCount-data.MissedItems.length}/${data.DungeonInfo.ItemCount}+${data.BeeInfo.Available.length+data.EggInfo.Available.length+data.KnifeInfo.Available.length+data.ShotgunInfo.Available.length})`, inline: false },
+                { name: "MissedScraps", value: missedScraps, inline: false},
+              ]
+            }]
+          };
+
+          discordPayload.embeds[0].fields.splice(4,0,...playersInfo);
+
+          const response = await fetch(webhookUrl+"?wait=true", {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(discordPayload)
+          });
+
+          if (response.ok) {
+            logMessage("🚀 DiscordへのWebhook送信に成功しました。");
+          } else {
+            logMessage(`❌ Discord送信エラー: ステータスコード ${response.status}`);
+          }
+          setDay();
+          const messageData = await response.json();
+          const messageId = messageData.id;
+
+          return {
+            messageId: messageId,
+            payload: { ...discordPayload }
+          };
+        } catch (e) {
+          logMessage("❌ Discord送信用JSONの解析・送信に失敗しました: " + e.message);
+        }
+        return {};
+      }
+
+      async function watchLocalServer() {
+        logMessage("ローカルサーバー (ポート2145) の監視を開始しました...");
+        
+        while (isWebhookEnabled) {
+          try {
+            let response = await fetch(LOCAL_URL, {
+              method: 'GET',
+              mode: 'cors'
+            });
+
+            if (!isWebhookEnabled) break;
+
+            if (response.ok) {
+              let jsonText = await response.text();
+              
+              if (!jsonText || jsonText.trim() === "") {
+                logMessage("⚠️ 空のデータを受信しました。スキップして再試行します。");
+                continue;
+              }
+
+              let cleanText = jsonText.trim();
+              if (cleanText.startsWith("data:")) {
+                cleanText = cleanText.replace(/^data:\s*/, "");
+              }
+
+              if (!cleanText.startsWith("{") || !cleanText.endsWith("}")) {
+                logMessage("⚠️ 不完全なJSONデータを受信しました。データ長: " + cleanText.length + " 文字。スキップします。");
+                continue;
+              }
+
+              var discordResponse = null;
+              const webhookUrl = document.getElementById('webhookUrl').value.trim();
+              logMessage("webhookへ送信中");
+              if (webhookUrl) {
+                discordResponse = sendToDiscord(webhookUrl, cleanText);
+              }
+            }
+          } catch (error) {
+            if (isWebhookEnabled) {
+              // エラーハンドリング（必要に応じて記述）
+            }
+          }
+          
+          await new Promise(resolve => setTimeout(resolve, 5000));
+        }
+      }
+    </script>
+  </body>
+</html>
