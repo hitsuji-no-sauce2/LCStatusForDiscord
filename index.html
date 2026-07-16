@@ -215,13 +215,13 @@
           var interior = "```ansi\n";
           switch(data.DungeonInfo.Interior){
             case "Facility":
-              interior += " [47;30m";
+              interior+="[47;30m";
               break;
             case "Mansion":
-              interior += " [45;36m";
+              interior+="[45;36m";
               break;
             case "Mineshaft":
-              interior += " [43;30m";
+              interior+="[43;30m";
               break;
           }
           interior += data.DungeonInfo.Interior+"\n```";
