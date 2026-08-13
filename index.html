@@ -234,7 +234,8 @@
           var missedScraps = "";
           for(var i = 0; i < data.MissedItems.length; i++){
             if(i >= 38) break;
-            missedScraps += `【${data.MissedItems[i].ItemType}】${data.MissedItems[i].Value}\n`;
+            let lost = data.MissedItems[i].CollectedOnPreviousDay ? "(Lost)" : "";
+            missedScraps += `【${data.MissedItems[i].ItemType}】${data.MissedItems[i].Value} ${lost}\n`;
           }
 
           var color = "";
